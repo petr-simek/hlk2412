@@ -752,3 +752,155 @@ window.customCards.push({
   preview: false,
 });
 console.info(`%c HLK2412-CARD %c ${VERSION} `, "color:#fff;background:#e91e63", "");
+
+/* ------------------------------------------------------------------ finder
+ * hlk2412-finder-card: all radars on one card, live movement energy in the
+ * near gates (default 1-6, sum or average), sorted strongest first. Meant for
+ * walking around the house to find which radar sees you.
+ *   type: custom:hlk2412-finder-card
+ *   gate_from: 1        gate_to: 6        mode: avg | sum
+ *   static: false       (also show static energy)
+ * Each open subscription switches that radar to engineering mode (gate data);
+ * it goes back when the card is closed.
+ */
+class Hlk2412FinderCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._radars = {}; // entry_id -> {title, loaded, connected, move, still, ts, unsub}
+    this._timer = null;
+  }
+
+  setConfig(config) {
+    this._config = { gate_from: 1, gate_to: 6, mode: "avg", static: false, ...config };
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (first) this._start();
+  }
+
+  connectedCallback() {
+    this._start();
+  }
+
+  disconnectedCallback() {
+    for (const r of Object.values(this._radars)) this._drop(r);
+    this._radars = {};
+    this._started = false;
+    clearInterval(this._timer);
+    this._timer = null;
+  }
+
+  getCardSize() {
+    return 8;
+  }
+
+  getGridOptions() {
+    return { columns: "full", rows: "auto" };
+  }
+
+  async _start() {
+    if (this._started || !this._hass || !this.isConnected) return;
+    this._started = true;
+    try {
+      const devices = await this._hass.callWS({ type: "hlk2412/devices" });
+      for (const d of devices) {
+        const r = { id: d.entry_id, title: d.title, loaded: d.loaded, connected: false, move: null, still: null, ts: 0 };
+        this._radars[d.entry_id] = r;
+        if (d.loaded) this._sub(r);
+      }
+    } catch (e) {
+      this._error = e.message || String(e);
+    }
+    this._timer = setInterval(() => this._render(), 500);
+    this._render();
+  }
+
+  _sub(r) {
+    r.unsub = this._hass.connection
+      .subscribeMessage((msg) => this._onMsg(r, msg), { type: "hlk2412/subscribe", entry_id: r.id })
+      .catch(() => {
+        r.unsub = null;
+      });
+  }
+
+  _drop(r) {
+    if (r.unsub) r.unsub.then((fn) => fn && fn()).catch(() => {});
+    r.unsub = null;
+  }
+
+  _onMsg(r, msg) {
+    if (msg.state) {
+      r.connected = !!msg.state.connected;
+      if (msg.state.title) r.title = msg.state.title;
+    }
+    const f = msg.live;
+    if (!f) return;
+    const c = this._config;
+    const mv = [];
+    const st = [];
+    for (let i = c.gate_from; i <= c.gate_to; i++) {
+      const m = f[`move_gate_${i}_energy`];
+      const s = f[`static_gate_${i}_energy`];
+      if (typeof m === "number") mv.push(m);
+      if (typeof s === "number") st.push(s);
+    }
+    const agg = (a) => (a.length ? (c.mode === "sum" ? a.reduce((x, y) => x + y, 0) : a.reduce((x, y) => x + y, 0) / a.length) : null);
+    r.move = agg(mv);
+    r.still = agg(st);
+    r.moving = !!f.moving;
+    r.ts = Date.now();
+    r.connected = true;
+  }
+
+  _render() {
+    const c = this._config || {};
+    const now = Date.now();
+    const max = c.mode === "sum" ? 100 * (c.gate_to - c.gate_from + 1) : 100;
+    const list = Object.values(this._radars).map((r) => ({ ...r, fresh: r.ts && now - r.ts < 3000 }));
+    list.sort((a, b) => (b.fresh ? b.move ?? -1 : -2) - (a.fresh ? a.move ?? -1 : -2));
+    const top = list.find((r) => r.fresh && r.move != null);
+    const rows = list
+      .map((r) => {
+        let val = "", bar = 0, cls = "";
+        if (!r.loaded) { val = "nenačtený"; cls = "off"; }
+        else if (!r.fresh) { val = r.ts ? "bez dat" : "čekám…"; cls = "off"; }
+        else if (r.move == null) { val = "bez gate dat"; cls = "off"; }
+        else {
+          bar = Math.min(100, (r.move / max) * 100);
+          val = Math.round(r.move) + (c.static && r.still != null ? ` / ${Math.round(r.still)}` : "");
+          if (top && r.id === top.id && r.move > 0) cls = "top";
+        }
+        return `<div class="row ${cls}"><div class="name">${r.moving && r.fresh ? "🏃 " : ""}${r.title}</div>
+          <div class="bar"><div style="width:${bar}%"></div></div><div class="val">${val}</div></div>`;
+      })
+      .join("");
+    const head = `Gate ${c.gate_from}–${c.gate_to}, ${c.mode === "sum" ? "součet" : "průměr"} energie pohybu${c.static ? " / klidu" : ""}`;
+    this.shadowRoot.innerHTML = `
+      <style>
+        ha-card{padding:12px 16px}
+        .h{font-weight:500;font-size:1.1em;margin-bottom:2px}
+        .s{color:var(--secondary-text-color);font-size:.85em;margin-bottom:8px}
+        .row{display:grid;grid-template-columns:minmax(90px,38%) 1fr 64px;gap:8px;align-items:center;padding:3px 0}
+        .bar{height:14px;background:var(--divider-color);border-radius:7px;overflow:hidden}
+        .bar div{height:100%;background:var(--primary-color);transition:width .3s}
+        .top .bar div{background:var(--success-color,#43a047)}
+        .top .name{font-weight:700}
+        .off{opacity:.45}
+        .val{text-align:right;font-variant-numeric:tabular-nums}
+        .err{color:var(--error-color)}
+      </style>
+      <ha-card><div class="h">Kde je pohyb</div><div class="s">${head} · živě, řazeno od nejsilnějšího</div>
+      ${this._error ? `<div class="err">${this._error}</div>` : ""}${rows}</ha-card>`;
+  }
+}
+
+customElements.define("hlk2412-finder-card", Hlk2412FinderCard);
+window.customCards.push({
+  type: "hlk2412-finder-card",
+  name: "HLK-LD2412 finder",
+  description: "All radars live: movement energy in near gates, strongest first.",
+  preview: false,
+});

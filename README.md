@@ -377,6 +377,9 @@ The plot shows:
 - Interactive graph with zoom and pan capabilities
 ## Changelog
 
+### 1.5.0
+- New `custom:hlk2412-finder-card`: all radars on one card, live movement energy of gates 1-6 (options `gate_from`, `gate_to`, `mode: avg|sum`, `static`), sorted strongest first - for finding which radar sees you.
+
 ### 1.4.1
 - Reconnect backoff also for flapping links: a link that drops within 120 s counts as a failed attempt; backoff grows to 5 min (was 60 s). Stops a weak radar from hammering a Bluetooth proxy every few seconds.
 
