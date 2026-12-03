@@ -377,6 +377,9 @@ The plot shows:
 - Interactive graph with zoom and pan capabilities
 ## Changelog
 
+### 1.5.1
+- Radar card shows the device name (incl. user rename) also when the radar is offline or its entry is not loaded.
+
 ### 1.5.0
 - New `custom:hlk2412-finder-card`: all radars on one card, live movement energy of gates 1-6 (options `gate_from`, `gate_to`, `mode: avg|sum`, `static`), sorted strongest first - for finding which radar sees you.
 

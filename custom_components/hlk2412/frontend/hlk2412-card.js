@@ -216,6 +216,20 @@ class Hlk2412Card extends HTMLElement {
       return;
     }
     const entryId = this._config.entry_id;
+    // Name from the device registry even when the radar is offline / its entry not loaded
+    // (the subscription then fails and carries no state.title).
+    if (!this._title) {
+      this._hass
+        .callWS({ type: "hlk2412/devices" })
+        .then((devices) => {
+          const d = devices.find((x) => x.entry_id === entryId);
+          if (d && d.title) {
+            this._title = d.title;
+            this._render();
+          }
+        })
+        .catch(() => {});
+    }
     this._unsub = this._hass.connection
       .subscribeMessage((msg) => this._onMessage(msg), {
         type: "hlk2412/subscribe",
