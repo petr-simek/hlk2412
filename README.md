@@ -2,7 +2,7 @@
 
 > ⚠️ **Work in Progress** - This integration is actively being developed. Some features may be incomplete or subject to change.
 
-Integration for **HLK-2412** Bluetooth Low Energy (BLE) mmWave radar sensors with full UART protocol support.
+Integration for **HLK-2412** Bluetooth Low Energy (BLE) mmWave radar sensors using the LD2412 command protocol (UART frames over BLE).
 
 ## Features
 
